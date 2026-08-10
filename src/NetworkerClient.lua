@@ -4,7 +4,7 @@ local RunService = game:GetService("RunService")
 
 if not RunService:IsClient() then
 	error("[Networker] Cannot run on server")
-	return
+	return {} :: NetworkerClient
 end
 
 local Logger = require(script.Parent.Logger)
