@@ -3,7 +3,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 if not RunService:IsClient() then
-	error("[DataStore] Cannot run on server")
+	error("[Networker] Cannot run on server")
 	return
 end
 
