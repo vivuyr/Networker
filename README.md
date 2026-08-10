@@ -80,10 +80,10 @@ end
 - [Github](https://github.com/vivuyr/Networker)
 
 - [Getting started](https://github.com/vivuyr/Networker/blob/master/docs/getting-started.md)
-- [Server API](https://github.com/vivuyr/Networker/blob/master/docs/server/Init.md)
+- [Server API](https://github.com/vivuyr/Networker/tree/master/docs/server)
 - [Server settings and defaults](https://github.com/vivuyr/Networker/blob/master/docs/server/Settings.md)
-- [Client API](https://github.com/vivuyr/Networker/blob/master/docs/client/Init.md)
-- [Middleware](https://github.com/vivuyr/Networker/blob/master/docs/middleware/Types.md)
+- [Client API](https://github.com/vivuyr/Networker/tree/master/docs/client)
+- [Middleware](https://github.com/vivuyr/Networker/tree/master/docs/middleware)
 - [Request system](https://github.com/vivuyr/Networker/blob/master/docs/requests.md)
 - [Context](https://github.com/vivuyr/Networker/blob/master/docs/context.md) and [Logger](https://github.com/vivuyr/Networker/blob/master/docs/logger.md)
 - [Best practices](https://github.com/vivuyr/Networker/blob/master/docs/best-practices.md)
