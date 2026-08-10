@@ -1,4 +1,12 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local RunService = game:GetService("RunService")
+
+if not RunService:IsServer() then
+	error("[DataStore] Cannot run on client")
+	return
+end
+
 local Logger = require(script.Parent.Logger)
 local Middleware = require(script.Parent.Middleware)
 
