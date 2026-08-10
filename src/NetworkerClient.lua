@@ -2,11 +2,6 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local RunService = game:GetService("RunService")
 
-if not RunService:IsClient() then
-	error("[Networker] Cannot run on server")
-	return {} :: NetworkerClient
-end
-
 local Logger = require(script.Parent.Logger)
 
 type Logger = typeof(Logger)
@@ -57,6 +52,7 @@ local PendingRequests = {}
 local CurrentRequestId: number = 0
 
 function Network:Init(): boolean
+	assert(RunService:IsClient(), "NetworkerClient can only be created on the client")
 	if INITIATED then
 		self.Logger.Warn("[Networker] Networker cannot be initialized multiple times", self.Settings.Logging)
 		return true
