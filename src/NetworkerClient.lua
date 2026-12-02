@@ -6,7 +6,7 @@ local Logger = require(script.Parent.Logger)
 
 type Logger = typeof(Logger)
 
-type Callback = (any) -> any
+type Callback = () -> any
 
 export type NetworkerClient = {
 	Remotes: { [string]: RemoteEvent },

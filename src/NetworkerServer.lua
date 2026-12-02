@@ -50,10 +50,10 @@ export type NetworkerServer = {
 	Start: (self: NetworkerServer) -> (),
 	IsStarted: (self: NetworkerServer) -> boolean,
 	IsRegistered: (self: NetworkerServer, name: string, t: string) -> boolean?,
-	Register: (self: NetworkerServer, name: string, middlewares: Middleware, callback: Callback) -> (),
+	Register: (self: NetworkerServer, name: string, middlewares: Middleware, callback: Callback?) -> (),
 	FireClient: (self: NetworkerServer, player: Player, name: string, any) -> (),
 	FireAllClients: (self: NetworkerServer, name: string, any) -> (),
-	RegisterFunction: (self: NetworkerServer, name: string, middlewares: Middleware, callback: Callback) -> (),
+	RegisterFunction: (self: NetworkerServer, name: string, middlewares: Middleware, callback: Callback?) -> (),
 	InvokeClient: (self: NetworkerServer, player: Player, name: string, any) -> any,
 	RegisterRequest: (
 		self: NetworkerServer,
@@ -408,7 +408,7 @@ function Network:IsRegistered(name: string, t: string): boolean?
 	return true
 end
 
-function Network:Register(name: string, middlewares: Middleware, callback: Callback): ()
+function Network:Register(name: string, middlewares: Middleware, callback: Callback?): ()
 	if not INITIATED then
 		warn("[Networker] Networker is not initialized. Call Network:Init() first.")
 		return
@@ -426,9 +426,11 @@ function Network:Register(name: string, middlewares: Middleware, callback: Callb
 	remote.Parent = References.EventsFolder
 	local global = createGlobalMiddlewares()
 	self.Remotes[name] = { Remote = remote, GlobalMiddlewares = global }
-	remote.OnServerEvent:Connect(function(player: Player, ...: any)
-		local _success, _result = RunCallback(remote, "RemoteEvent", player, middlewares, callback, nil, ...)
-	end)
+	if callback then
+		remote.OnServerEvent:Connect(function(player: Player, ...: any)
+			local _success, _result = RunCallback(remote, "RemoteEvent", player, middlewares, callback, nil, ...)
+		end)
+	end
 end
 
 function Network:FireClient(player: Player, name: string, ...: any): ()
@@ -481,7 +483,7 @@ function Network:FireAllClients(name: string, ...: any): ()
 	remote:FireAllClients(...)
 end
 
-function Network:RegisterFunction(name: string, middlewares: Middleware, callback: Callback): ()
+function Network:RegisterFunction(name: string, middlewares: Middleware, callback: Callback?): ()
 	if not INITIATED then
 		warn("[Networker] Networker is not initialized. Call Network:Init() first.")
 		return
@@ -501,10 +503,13 @@ function Network:RegisterFunction(name: string, middlewares: Middleware, callbac
 
 	self.RemoteFunctions[name] = { Remote = remoteFunction, GlobalMiddlewares = global }
 
-	remoteFunction.OnServerInvoke = function(player: Player, ...: any)
-		local success, result = RunCallback(remoteFunction, "RemoteFunction", player, middlewares, callback, nil, ...)
+	if callback then
+		remoteFunction.OnServerInvoke = function(player: Player, ...: any)
+			local success, result =
+				RunCallback(remoteFunction, "RemoteFunction", player, middlewares, callback, nil, ...)
 
-		return success, result
+			return success, result
+		end
 	end
 end
 
