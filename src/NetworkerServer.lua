@@ -26,7 +26,7 @@ type Request = { [string]: RequestData }
 
 type Middleware = { Global: { UseAll: boolean?, Disable: { string? | number? }? }?, Middlewares: {}? } | {}
 
-type GlobalMiddlewareDefinitions = { [string | number]: { Factory: (nil) -> any, Args: {} } }
+type GlobalMiddlewareDefinitions = { Factory: (Middleware.MiddlewareType, ...any) -> any, Args: { any } }
 
 type RemoteData = { Remote: Remote, GlobalMiddlewares: { [string | number]: (any) -> any } }
 
@@ -165,6 +165,15 @@ local function globalMiddlewares(
 					Network.Settings.Logging
 				)
 				return
+			elseif not ok then
+				if not middleName then
+					middleName = ""
+				end
+				Network.Logger.Warn(
+					("[Networker][%s] %s's (%s) middleware (%s) failed"):format(player.Name, name, t, middleName),
+					Network.Settings.Logging
+				)
+				return
 			end
 		else
 			local ok, middleName = global(context, player, ...)
@@ -209,6 +218,15 @@ local function normalMiddlewares(
 						middleName,
 						ok
 					),
+					Network.Settings.Logging
+				)
+				return
+			elseif not ok then
+				if not middleName then
+					middleName = ""
+				end
+				Network.Logger.Warn(
+					("[Networker][%s] %s's (%s) middleware (%s) failed"):format(player.Name, name, t, middleName),
 					Network.Settings.Logging
 				)
 				return
