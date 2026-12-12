@@ -35,7 +35,7 @@ export type RemoteBase = {
 --RemoteEventDefinition
 export type RemoteEventDef = {
 	Name: string,
-	Instance: RemoteEvent,
+	Instance: RemoteEvent | UnreliableRemoteEvent,
 	--Middlewares: { [number]: (any) -> Callback },
 	--GlobalMiddlewares: { [string | number]: GlobalMiddlewareDefinition },
 	DisabledGlobalMiddlewares: { string | number },
@@ -48,31 +48,10 @@ export type RemoteEventDef = {
 	Connect: (self: RemoteEventDef, callback: Callback) -> RBXScriptConnection,
 	Once: (self: RemoteEventDef, callback: Callback) -> RBXScriptConnection?,
 	OncePlayer: (self: RemoteEventDef, approvedPlayer: Player, callback: Callback) -> RBXScriptConnection?,
+	OncePerPlayer: (self: RemoteEventDef, callback: Callback) -> RBXScriptConnection,
 	FireClient: (self: RemoteEventDef, player: Player, ...any) -> (),
 	FireAllClients: (self: RemoteEventDef, ...any) -> (),
-	FireExcept: (self: RemoteEventDef, players: { Player }, ...any) -> (),
-	SetMiddlewares: (self: RemoteBase, middlewares: { (any) -> Callback }) -> (),
-	Destroy: (self: RemoteBase) -> (),
-}
-
-export type UnreliableDef = {
-	Name: string,
-	Instance: UnreliableRemoteEvent,
-	--Middlewares: { [number]: (any) -> Callback },
-	--GlobalMiddlewares: { [string | number]: GlobalMiddlewareDefinition },
-	DisabledGlobalMiddlewares: { string | number },
-	--States: {
-	--	MiddlewaresSet: boolean,
-	--},
-	Settings: {
-		UseGlobalMiddlewares: boolean,
-	},
-	Connect: (self: RemoteEventDef, callback: Callback) -> RBXScriptConnection,
-	Once: (self: RemoteEventDef, callback: Callback) -> RBXScriptConnection?,
-	OncePlayer: (self: RemoteEventDef, approvedPlayer: Player, callback: Callback) -> RBXScriptConnection?,
-	FireClient: (self: RemoteEventDef, player: Player, ...any) -> (),
-	FireAllClients: (self: RemoteEventDef, ...any) -> (),
-	FireExcept: (self: RemoteEventDef, players: { Player }, ...any) -> (),
+	FireInclude: (self: RemoteEventDef, players: { Player }, ...any) -> (),
 	SetMiddlewares: (self: RemoteBase, middlewares: { (any) -> Callback }) -> (),
 	Destroy: (self: RemoteBase) -> (),
 }
@@ -124,18 +103,6 @@ type RemoteEventRegistry = {
 			MiddlewaresSet: boolean,
 		},
 		Self: RemoteEventDef,
-	},
-}
-
-type UnreliableRegistry = {
-	[string]: {
-		Instance: UnreliableRemoteEvent,
-		Middlewares: { Callback },
-		GlobalMiddlewares: GlobalMiddlewareCallbacks,
-		States: {
-			MiddlewaresSet: boolean,
-		},
-		Self: UnreliableDef,
 	},
 }
 
@@ -209,15 +176,12 @@ export type NetworkerServer = {
 	Start: (self: NetworkerServer) -> (),
 	IsStarted: () -> boolean,
 	IsRegistered: (self: NetworkerServer, name: string, t: "RemoteEvent" | "RemoteFunction" | "Request") -> boolean?,
-	RegisterEvent: (name: string) -> RemoteEventDef?,
-	RegisterUnreliable: (name: string) -> UnreliableDef?,
+	RegisterEvent: (name: string, unreliable: boolean) -> RemoteEventDef?,
 	RegisterFunction: (name: string) -> RemoteFunctionDef?,
 	RegisterRequest: (name: string, errorInfo: string?) -> RequestDef?,
 	SetGlobalMiddlewares: (GlobalMiddlewares: GlobalMiddlewareDefinitions) -> (),
 	GetEvent: (name: string) -> RemoteEventDef?,
 	WaitForEvent: (self: NetworkerServer, name: string) -> RemoteEventDef?,
-	GetUnreliable: (name: string) -> UnreliableDef?,
-	WaitForUnreliable: (self: NetworkerServer, name: string) -> UnreliableDef?,
 	GetFunction: (name: string) -> RemoteFunctionDef?,
 	WaitForFunction: (self: NetworkerServer, name: string) -> RemoteFunctionDef?,
 	GetRequest: (name: string) -> RequestDef?,
@@ -237,7 +201,6 @@ local Network = {
 }
 
 local Remotes: RemoteEventRegistry = {}
-local Unreliables: UnreliableRegistry = {}
 local RemoteFunctions: RemoteFunctionRegistry = {}
 local Requests: RequestRegistry = {}
 
@@ -259,7 +222,7 @@ local ExecutedPlayersByOnce: {
 	[number]: { [Player]: boolean },
 } = {}
 
-local function TypeToText(Instance: Instance?): "Unknown" | "RemoteEvent" | "RemoteFunction" | "Request"
+local function TypeToText(Instance: Instance?): "Unknown" | "RemoteEvent" | "RemoteFunction" | "Request" | "UnreliableRemoteEvent"
 	if typeof(Instance) ~= "Instance" and typeof(Instance) ~= "nil" then
 		return "Unknown"
 	end
@@ -269,6 +232,8 @@ local function TypeToText(Instance: Instance?): "Unknown" | "RemoteEvent" | "Rem
 
 	if Instance:IsA("RemoteEvent") then
 		return "RemoteEvent"
+	elseif Instance:IsA("UnreliableRemoteEvent") then
+		return "UnreliableRemoteEvent"
 	elseif Instance:IsA("RemoteFunction") then
 		return "RemoteFunction"
 	end
@@ -277,7 +242,7 @@ end
 
 local function SetRemotesReference(Instance: Instance?): RemoteEventRegistry | RemoteFunctionRegistry | RequestRegistry
 	local t = TypeToText(Instance)
-	if t == "RemoteEvent" then
+	if t == "RemoteEvent" or t == "UnreliableRemoteEvent" then
 		return Remotes
 	elseif t == "RemoteFunction" then
 		return RemoteFunctions
@@ -514,12 +479,6 @@ function Network:Init(): boolean
 		References.EventsFolder.Name = "Events"
 		References.EventsFolder.Parent = References.RemotesFolder
 	end
-	References.UnreliablesFolder = References.RemotesFolder:FindFirstChild("Unreliables")
-	if not References.UnreliablesFolder then
-		References.UnreliablesFolder = Instance.new("Folder")
-		References.UnreliablesFolder.Name = "Unreliables"
-		References.UnreliablesFolder.Parent = References.RemotesFolder
-	end
 	References.FunctionsFolder = References.RemotesFolder:FindFirstChild("Functions")
 	if not References.FunctionsFolder then
 		References.FunctionsFolder = Instance.new("Folder")
@@ -582,7 +541,7 @@ function Network.IsStarted(): boolean
 	return false
 end
 
-function Network:IsRegistered(name: string, t: "RemoteEvent" | "RemoteFunction" | "Request"): boolean?
+function Network:IsRegistered(name: string, t: "RemoteEvent" | "UnreliableRemoteEvent" | "RemoteFunction" | "Request"): boolean?
 	if not INITIATED then
 		warn("[Networker] Networker is not initialized. Call Network:Init() first.")
 		return
@@ -599,12 +558,12 @@ function Network:IsRegistered(name: string, t: "RemoteEvent" | "RemoteFunction" 
 		)
 		return
 	end
-	if t == "RemoteEvent" then
-		remotes = self.Remotes
+	if t == "RemoteEvent" or t == "UnreliableRemoteEvent" then
+		remotes = Remotes
 	elseif t == "RemoteFunction" then
-		remotes = self.RemoteFunctions
+		remotes = RemoteFunctions
 	elseif t == "Request" then
-		remotes = self.Requests
+		remotes = Requests
 	else
 		self.Logger.Warn(("[Networker] %s Type is wrong"):format(name), self.Settings.Logging)
 		return
@@ -620,7 +579,7 @@ local RemoteEvent = {}
 
 RemoteEvent.__index = RemoteEvent
 
-function Network.RegisterEvent(name: string): RemoteEventDef?
+function Network.RegisterEvent(name: string, unreliable: boolean?): RemoteEventDef?
 	if not INITIATED then
 		warn("[Networker] Networker is not initialized. Call Network:Init() first.")
 		return
@@ -633,7 +592,12 @@ function Network.RegisterEvent(name: string): RemoteEventDef?
 		Network.Logger.Warn(("[Networker] Remote '%s' already exists."):format(name), Network.Settings.Logging)
 		return
 	end
-	local remote = Instance.new("RemoteEvent")
+	local remote
+	if unreliable then
+		remote = Instance.new("UnreliableRemoteEvent")
+	else
+		remote = Instance.new("RemoteEvent")
+	end
 	remote.Name = name
 	remote.Parent = References.EventsFolder
 	local self = setmetatable({}, RemoteEvent)
@@ -656,45 +620,9 @@ function Network.RegisterEvent(name: string): RemoteEventDef?
 	return self
 end
 
-function Network.RegisterUnreliable(name: string): UnreliableDef?
-	if not INITIATED then
-		warn("[Networker] Networker is not initialized. Call Network:Init() first.")
-		return
-	end
-	if not Network.IsStarted() then
-		warn("Networker didn't launch. Call Network:Start() first.")
-		return
-	end
-	if Unreliables[name] then
-		Network.Logger.Warn(("[Networker] Unreliable '%s' already exists."):format(name), Network.Settings.Logging)
-		return
-	end
-	local unreliable = Instance.new("UnreliableRemoteEvent")
-	unreliable.Name = name
-	unreliable.Parent = References.UnreliablesFolder
-	local self = setmetatable({}, RemoteEvent)
-	self.Name = name
-	self.Instance = unreliable
-	self.DisabledGlobalMiddlewares = {}
-	self.Settings = {
-		UseGlobalMiddlewares = true,
-	}
-
-	Remotes[name] = {
-		Instance = unreliable,
-		Middlewares = {},
-		GlobalMiddlewares = createGlobalMiddlewares(),
-		States = {
-			MiddlewaresSet = false,
-		},
-		Self = self,
-	}
-	return self
-end
-
 --Functions for RemoteEvents
 
-function RemoteEvent.Connect(self: RemoteEventDef | UnreliableDef, callback: Callback): RBXScriptConnection
+function RemoteEvent.Connect(self: RemoteEventDef , callback: Callback): RBXScriptConnection
 	local remote = self.Instance
 	local connection
 	connection = remote.OnServerEvent:Connect(function(player: Player, ...: any)
@@ -703,7 +631,7 @@ function RemoteEvent.Connect(self: RemoteEventDef | UnreliableDef, callback: Cal
 	return connection
 end
 
-function RemoteEvent.Once(self: RemoteEventDef | UnreliableDef, callback: Callback): RBXScriptConnection?
+function RemoteEvent.Once(self: RemoteEventDef , callback: Callback): RBXScriptConnection?
 	local remote = self.Instance
 	local connection
 	connection = remote.OnServerEvent:Connect(function(player: Player, ...: any)
@@ -716,7 +644,7 @@ function RemoteEvent.Once(self: RemoteEventDef | UnreliableDef, callback: Callba
 end
 
 function RemoteEvent.OncePlayer(
-	self: RemoteEventDef | UnreliableDef,
+	self: RemoteEventDef ,
 	approvedPlayer: Player,
 	callback: Callback
 ): RBXScriptConnection?
@@ -733,7 +661,7 @@ function RemoteEvent.OncePlayer(
 	return connection
 end
 
-function RemoteEvent.OncePerPlayer(self: RemoteEventDef | UnreliableDef, callback: Callback): RBXScriptConnection
+function RemoteEvent.OncePerPlayer(self: RemoteEventDef , callback: Callback): RBXScriptConnection
 	local functionIndex = OncePerPlayerIndex
 	OncePerPlayerIndex += 1
 	ExecutedPlayersByOnce[functionIndex] = {}
@@ -751,17 +679,17 @@ function RemoteEvent.OncePerPlayer(self: RemoteEventDef | UnreliableDef, callbac
 	return connection
 end
 
-function RemoteEvent.FireClient(self: RemoteEventDef | UnreliableDef, player: Player, ...: any): ()
+function RemoteEvent.FireClient(self: RemoteEventDef , player: Player, ...: any): ()
 	local remote = self.Instance
 	remote:FireClient(player, ...)
 end
 
-function RemoteEvent.FireAllClients(self: RemoteEventDef | UnreliableDef, ...: any): ()
+function RemoteEvent.FireAllClients(self: RemoteEventDef , ...: any): ()
 	local remote = self.Instance
 	remote:FireAllClients(...)
 end
 
-function RemoteEvent.FireExcept(self: RemoteEventDef | UnreliableDef, players: { Player }, ...: any): ()
+function RemoteEvent.FireInclude(self: RemoteEventDef , players: { Player }, ...: any): ()
 	for _, player in ipairs(players) do
 		local remote = self.Instance
 		remote:FireClient(player, ...)
@@ -924,7 +852,7 @@ local function Destroy(self: RemoteBase): ()
 	local Type
 	local Instance = self.Instance
 	local name = self.Name
-	if typeof(Instance) == "Instance" and Instance:IsA("RemoteEvent") then
+	if typeof(Instance) == "Instance" and Instance:IsA("RemoteEvent") or Instance:IsA("UnreliableRemoteEvent") then
 		remotes = Remotes
 		Folder = References.EventsFolder
 		Type = "RemoteEvent"
@@ -932,7 +860,7 @@ local function Destroy(self: RemoteBase): ()
 		remotes = RemoteFunctions
 		Folder = References.FunctionsFolder
 		Type = "RemoteFunction"
-	elseif typeof(Instance) == "table" then
+	elseif typeof(Instance) == "nil" then
 		remotes = Requests
 		Type = "Request"
 	else
@@ -998,34 +926,6 @@ function Network.WaitForEvent(self: NetworkerServer, name: string): RemoteEventD
 	return event
 end
 
-function Network.GetUnreliable(name: string): UnreliableDef?
-	local event = nil
-
-	if Unreliables[name] then
-		event = Unreliables[name].Self
-	else
-		Network.Logger.Warn(("[Networker] %s (Unreliable) not finded"):format(name), Network.Settings.Logging)
-	end
-
-	return event
-end
-
-function Network.WaitForUnreliable(self: NetworkerServer, name: string): UnreliableDef?
-	local event = nil
-	local security = os.clock() + math.abs(self.Settings.WaitTimeout)
-	while true do
-		if security <= os.clock() then
-			break
-		end
-		event = self.GetUnreliable(name)
-		if event ~= nil then
-			break
-		end
-		task.wait(0.1)
-	end
-	return event
-end
-
 function Network.GetFunction(name: string): RemoteFunctionDef?
 	local remoteFunction = nil
 
@@ -1045,7 +945,7 @@ function Network.WaitForFunction(self: NetworkerServer, name: string): RemoteFun
 		if security <= os.clock() then
 			break
 		end
-		remoteFunction = self.GetEvent(name)
+		remoteFunction = self.GetFunction(name)
 		if remoteFunction ~= nil then
 			break
 		end
@@ -1073,7 +973,7 @@ function Network.WaitForRequest(self: NetworkerServer, name: string): RequestDef
 		if security <= os.clock() then
 			break
 		end
-		request = self.GetEvent(name)
+		request = self.GetRequest(name)
 		if request ~= nil then
 			break
 		end

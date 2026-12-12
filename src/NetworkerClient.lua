@@ -8,6 +8,19 @@ type Logger = typeof(Logger)
 
 type Callback = () -> any
 
+type RemoteEventRegistry = {
+	Instance: RemoteEvent | UnreliableRemoteEvent,
+	Connect: () -> (),
+	Once: () -> (),
+	FireServer: () -> (),
+}
+
+type RemoteFunctionRegistry = {
+	Instance: RemoteFunction,
+	Bind: () -> (),
+	InvokeServer: () -> (),
+}
+
 export type NetworkerClient = {
 	Remotes: { [string]: RemoteEvent },
 	RemoteFunctions: { [string]: RemoteFunction },
@@ -19,7 +32,7 @@ export type NetworkerClient = {
 
 	Init: (self: NetworkerClient) -> boolean,
 	Start: (self: NetworkerClient) -> (),
-	IsStarted: (self: NetworkerClient) -> boolean,
+	IsStarted: () -> boolean,
 	On: (self: NetworkerClient, name: string, callback: Callback) -> (),
 	FireServer: (self: NetworkerClient, name: string, any) -> (),
 	InvokeServer: (self: NetworkerClient, name: string, any) -> (boolean?, any?),
@@ -28,14 +41,15 @@ export type NetworkerClient = {
 }
 
 local Network = {
-	Remotes = {},
-	RemoteFunctions = {},
-	RequestsResults = {},
 	Logger = Logger,
 	Settings = {
 		Logging = false,
 	},
 }
+
+local Remotes = {}
+	local RemoteFunctions = {}
+	local RequestsResults = {}
 
 local References = {
 	RemotesFolder = nil,
@@ -162,7 +176,7 @@ function Network:Start(): ()
 		end
 
 		PendingRequests[requestId] = nil
-		Network.RequestsResults[requestId] = {
+		RequestsResults[requestId] = {
 			Success = success,
 			Data = table.pack(...),
 		}
@@ -171,12 +185,14 @@ function Network:Start(): ()
 	end)
 end
 
-function Network:IsStarted(): boolean
+function Network.IsStarted(): boolean
 	if STARTED then
 		return true
 	end
 	return false
 end
+
+local RemoteEvent = {}
 
 function Network:On(name: string, callback: Callback): ()
 	if not INITIATED then
@@ -192,7 +208,7 @@ function Network:On(name: string, callback: Callback): ()
 		self.Logger.Warn(("[Networker] Remote '%s' not exists."):format(name), self.Settings.Logging)
 		return
 	end
-	self.Remotes[name] = remote
+	Remotes[name] = remote
 	remote.OnClientEvent:Connect(function(...: any)
 		local success, err = pcall(callback, ...)
 
@@ -217,7 +233,7 @@ function Network:FireServer(name: string, ...: any): ()
 		self.Logger.Warn(("[Networker] Remote '%s' not exists."):format(name), self.Settings.Logging)
 		return
 	end
-	self.Remotes[name] = remote
+	Remotes[name] = remote
 
 	remote:FireServer(...)
 end
